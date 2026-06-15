@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>Duck Hunt — Controller</title>
+    <meta name="description" content="Mobile gyroscope controller for Duck Hunt web game. Point, aim, and shoot!">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background: #0a0a1a;
+            background-image: radial-gradient(ellipse at 50% 0%, #0f1a2e 0%, #0a0a1a 70%);
+            color: white;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            height: 100vh; height: 100dvh;
+            overflow: hidden;
+            user-select: none; -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        .screen {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            width: 100%;
+            padding: 24px;
+            position: absolute;
+            top: 0;
+            left: 0;
+            opacity: 0;
+            transition: opacity 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .screen.active {
+            display: flex;
+            opacity: 1;
+        }
+
+        .glass-card {
+            background: rgba(255,255,255,0.04);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255,255,255,0.08);
+            border-radius: 20px;
+            padding: 28px;
+            width: 100%;
+            max-width: 380px;
+        }
+
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 16px;
+            border-radius: 100px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            margin-bottom: 24px;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .status-pill.disconnected {
+            background: rgba(255,34,68,0.15);
+            color: #ff4466;
+            border: 1px solid rgba(255,34,68,0.2);
+        }
+        .status-pill.connected {
+            background: rgba(0,255,136,0.1);
+            color: #00ff88;
+            border: 1px solid rgba(0,255,136,0.2);
+        }
+        .status-pill .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+        .status-pill.disconnected .dot {
+            background: #ff2244;
+            box-shadow: 0 0 8px #ff2244;
+        }
+        .status-pill.connected .dot {
+            background: #00ff88;
+            box-shadow: 0 0 8px #00ff88;
+            animation: pulse-glow 2s infinite;
+        }
+
+        @keyframes pulse-glow {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .app-title {
+            font-size: 1.5rem;
+            font-weight: 800;
+            letter-spacing: 3px;
+            margin-bottom: 4px;
+        }
+        .app-subtitle {
+            font-size: 0.7rem;
+            color: rgba(255,255,255,0.4);
+            letter-spacing: 4px;
+            text-transform: uppercase;
+            margin-bottom: 32px;
+        }
+
+        .input-group { margin-bottom: 20px; }
+        .input-label {
+            font-size: 0.7rem;
+            color: rgba(255,255,255,0.5);
+            margin-bottom: 10px;
+            letter-spacing: 1px;
+        }
+
+        .room-input {
+            width: 100%;
+            padding: 16px;
+            font-size: 2rem;
+            text-align: center;
+            letter-spacing: 12px;
+            background: rgba(255,255,255,0.06);
+            border: 2px solid rgba(255,255,255,0.1);
+            border-radius: 14px;
+            color: white;
+            font-family: 'SF Mono', 'Fira Code', monospace;
+            outline: none;
+            transition: border-color 0.3s, box-shadow 0.3s;
+        }
+        .room-input:focus {
+            border-color: #00ff88;
+            box-shadow: 0 0 20px rgba(0,255,136,0.15);
+        }
+        .room-input::placeholder {
+            color: rgba(255,255,255,0.15);
+            letter-spacing: 12px;
+        }
+
+        .btn-primary {
+            width: 100%;
+            padding: 16px;
+            font-size: 0.9rem;
+            font-weight: 700;
+            letter-spacing: 2px;
+            background: #00ff88;
+            color: #0a0a1a;
+            border: none;
+            border-radius: 14px;
+            cursor: pointer;
+            box-shadow: 0 4px 20px rgba(0,255,136,0.3);
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .btn-primary:active {
+            transform: scale(0.97);
+            box-shadow: 0 2px 10px rgba(0,255,136,0.2);
+        }
+
+        .btn-outline {
+            padding: 12px 20px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            letter-spacing: 1px;
+            background: transparent;
+            color: rgba(255,255,255,0.6);
+            border: 1px solid rgba(255,255,255,0.15);
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .btn-outline:active {
+            background: rgba(255,255,255,0.05);
+        }
+
+        /* FIRE BUTTON — the centerpiece */
+        .fire-btn {
+            width: 90%;
+            flex: 1;
+            max-height: 55vh;
+            min-height: 200px;
+            background: radial-gradient(circle at 50% 40%, #ff3355, #cc1133);
+            border: none;
+            border-radius: 28px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 2.5rem;
+            font-weight: 900;
+            letter-spacing: 8px;
+            color: white;
+            text-shadow: 0 2px 8px rgba(0,0,0,0.4);
+            box-shadow: 0 8px 32px rgba(255,34,68,0.4), inset 0 -4px 12px rgba(0,0,0,0.2);
+            position: relative;
+            overflow: hidden;
+            transition: all 0.15s;
+            cursor: pointer;
+        }
+        .fire-btn:active {
+            transform: scale(0.96) translateY(4px);
+            box-shadow: 0 4px 16px rgba(255,34,68,0.3), inset 0 2px 8px rgba(0,0,0,0.3);
+            background: radial-gradient(circle at 50% 40%, #cc2244, #aa0022);
+        }
+        .fire-btn::after {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            border-radius: 28px;
+            box-shadow: inset 0 1px 1px rgba(255,255,255,0.2);
+            pointer-events: none;
+        }
+
+        /* Ripple effect on fire */
+        .fire-ripple {
+            position: absolute;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.3);
+            transform: scale(0);
+            animation: ripple 0.6s ease-out;
+            pointer-events: none;
+        }
+        @keyframes ripple {
+            to { transform: scale(4); opacity: 0; }
+        }
+
+        /* Game stats bar */
+        .stats-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            width: 90%;
+            padding: 12px 16px;
+            background: rgba(255,255,255,0.04);
+            border-radius: 14px;
+            border: 1px solid rgba(255,255,255,0.06);
+            margin-bottom: 12px;
+        }
+        .stat-item { text-align: center; }
+        .stat-value { font-size: 1.1rem; font-weight: 700; }
+        .stat-label {
+            font-size: 0.55rem;
+            color: rgba(255,255,255,0.4);
+            margin-top: 2px;
+            letter-spacing: 1px;
+        }
+
+        /* Ammo display */
+        .ammo-bar { display: flex; gap: 8px; margin-bottom: 0; }
+        .ammo-shell {
+            width: 14px;
+            height: 28px;
+            border-radius: 4px 4px 2px 2px;
+            border: 1px solid rgba(255,255,255,0.15);
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .ammo-shell.loaded {
+            background: linear-gradient(180deg, #d4a447, #c5873a);
+            border-color: #d4a447;
+            box-shadow: 0 0 8px rgba(212,164,71,0.3);
+        }
+        .ammo-shell.spent {
+            background: rgba(255,255,255,0.06);
+        }
+
+        /* Gyro radar */
+        .gyro-radar {
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.04);
+            border: 1px solid rgba(255,255,255,0.1);
+            position: relative;
+            flex-shrink: 0;
+        }
+        .gyro-radar .crosshair-h,
+        .gyro-radar .crosshair-v {
+            position: absolute;
+            background: rgba(255,255,255,0.1);
+        }
+        .gyro-radar .crosshair-h {
+            width: 100%;
+            height: 1px;
+            top: 50%;
+        }
+        .gyro-radar .crosshair-v {
+            height: 100%;
+            width: 1px;
+            left: 50%;
+        }
+        .gyro-radar .dot {
+            position: absolute;
+            width: 6px;
+            height: 6px;
+            background: #00ff88;
+            border-radius: 50%;
+            box-shadow: 0 0 6px #00ff88;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            transition: all 0.1s;
+        }
+
+        /* Calibrate section */
+        .controls-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            width: 90%;
+            margin-bottom: 12px;
+        }
+
+        /* Loading dots animation */
+        .loading-dots::after {
+            content: '';
+            animation: dots 1.5s steps(4, end) infinite;
+        }
+        @keyframes dots {
+            0%  { content: ''; }
+            25% { content: '.'; }
+            50% { content: '..'; }
+            75% { content: '...'; }
+        }
+
+        /* Hit flash */
+        .hit-flash {
+            animation: flash-green 0.3s ease-out;
+        }
+        @keyframes flash-green {
+            0%   { box-shadow: 0 8px 32px rgba(255,34,68,0.4), 0 0 60px rgba(0,255,136,0.6); }
+            100% { box-shadow: 0 8px 32px rgba(255,34,68,0.4); }
+        }
+
+        /* Combo display */
+        .combo-display {
+            font-size: 1.2rem;
+            font-weight: 800;
+            color: #FFD700;
+            text-shadow: 0 0 10px rgba(255,215,0,0.5);
+            opacity: 0;
+            transition: opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .combo-display.active { opacity: 1; }
+
+        /* Game over overlay */
+        .game-over-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(10,10,26,0.92);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            z-index: 100;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 16px;
+        }
+        .game-over-overlay.active {
+            display: flex;
+        }
+        .game-over-title {
+            font-size: 2rem;
+            font-weight: 900;
+            letter-spacing: 6px;
+            color: #ff2244;
+            text-shadow: 0 0 30px rgba(255,34,68,0.5);
+        }
+        .game-over-score {
+            font-size: 3rem;
+            font-weight: 900;
+            color: #FFD700;
+            text-shadow: 0 0 20px rgba(255,215,0,0.4);
+        }
+        .game-over-rank {
+            font-size: 1rem;
+            color: rgba(255,255,255,0.5);
+            letter-spacing: 2px;
+        }
+        .game-over-message {
+            font-size: 0.85rem;
+            color: rgba(255,255,255,0.4);
+            text-align: center;
+            max-width: 280px;
+        }
+
+        /* --- Mode Select & State Overlays --- */
+        .ctrl-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(10,10,26,0.95);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            z-index: 90;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 16px;
+            padding: 24px;
+        }
+        .ctrl-overlay.active {
+            display: flex;
+        }
+        .ctrl-overlay-title {
+            font-size: 1.4rem;
+            font-weight: 900;
+            letter-spacing: 4px;
+            color: #00ff88;
+            text-shadow: 0 0 20px rgba(0,255,136,0.3);
+            margin-bottom: 8px;
+        }
+        .btn-mode {
+            background: rgba(255,255,255,0.06);
+            border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 14px;
+            padding: 16px 20px;
+            color: white;
+            text-align: left;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            width: 100%;
+        }
+        .btn-mode:active {
+            background: rgba(0,255,136,0.1);
+            border-color: rgba(0,255,136,0.3);
+            transform: scale(0.97);
+        }
+        .btn-mode-name {
+            font-size: 0.9rem;
+            font-weight: 800;
+            letter-spacing: 1px;
+        }
+        .btn-mode-desc {
+            font-size: 0.65rem;
+            color: rgba(255,255,255,0.4);
+            font-weight: 400;
+        }
+
+        /* Round clear toast */
+        .ctrl-toast {
+            display: none;
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,255,136,0.12);
+            border: 1px solid rgba(0,255,136,0.3);
+            border-radius: 16px;
+            padding: 20px 32px;
+            z-index: 95;
+            text-align: center;
+            animation: toastPop 0.3s ease-out;
+        }
+        .ctrl-toast.active {
+            display: block;
+        }
+        .ctrl-toast-title {
+            font-size: 1rem;
+            font-weight: 800;
+            color: #00ff88;
+            letter-spacing: 2px;
+        }
+        .ctrl-toast-sub {
+            font-size: 0.7rem;
+            color: rgba(255,255,255,0.5);
+            margin-top: 6px;
+        }
+        @keyframes toastPop {
+            from { transform: translate(-50%, -50%) scale(0.8); opacity: 0; }
+            to { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+        }
+
+        /* Game over enhanced */
+        .go-rank-letter {
+            font-size: 4rem;
+            font-weight: 900;
+            color: #FFD700;
+            text-shadow: 0 0 30px rgba(255,215,0,0.4);
+            line-height: 1;
+        }
+        .go-rank-label {
+            font-size: 0.75rem;
+            color: rgba(255,255,255,0.5);
+            letter-spacing: 3px;
+            margin-bottom: 8px;
+        }
+        .go-score {
+            font-size: 2.5rem;
+            font-weight: 900;
+            color: #FFD700;
+            text-shadow: 0 0 20px rgba(255,215,0,0.4);
+        }
+        .go-message {
+            font-size: 0.8rem;
+            color: rgba(255,255,255,0.4);
+            text-align: center;
+            max-width: 280px;
+        }
+        .go-title {
+            color: #ff2244 !important;
+            text-shadow: 0 0 30px rgba(255,34,68,0.4) !important;
+        }
+
+        /* Initials entry */
+        .initials-section {
+            margin-top: 16px;
+            text-align: center;
+        }
+        .initials-display {
+            font-size: 2rem;
+            font-weight: 900;
+            letter-spacing: 8px;
+            color: #00ff88;
+            text-shadow: 0 0 12px rgba(0,255,136,0.4);
+            margin: 8px 0 12px;
+        }
+        .initials-buttons {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+        }
+        .btn-initial {
+            background: rgba(255,255,255,0.08);
+            border: 1px solid rgba(255,255,255,0.15);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 10px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.15s;
+            letter-spacing: 1px;
+        }
+        .btn-initial:active {
+            background: rgba(0,255,136,0.15);
+            border-color: rgba(0,255,136,0.3);
+            transform: scale(0.95);
+        }
+        .btn-initial-ok {
+            background: rgba(0,255,136,0.15);
+            border-color: rgba(0,255,136,0.3);
+            color: #00ff88;
+        }
+    </style>
+</head>
+<body>
+    <!-- Screen 1: Login -->
+    <div class="screen active" id="login-screen">
+        <div class="status-pill disconnected" id="status-pill-login">
+            <span class="dot"></span>
+            <span>DISCONNECTED</span>
+        </div>
+        <div class="app-title">DUCK HUNT</div>
+        <div class="app-subtitle">controller</div>
+        <div class="glass-card">
+            <div class="input-group">
+                <div class="input-label">ROOM CODE</div>
+                <input type="number" id="room-code-input" class="room-input" placeholder="0000"
+                    maxlength="4" inputmode="numeric"
+                    oninput="if(this.value.length>4)this.value=this.value.slice(0,4);">
+            </div>
+            <button class="btn-primary" id="connect-btn" onclick="window.controller.connect()">CONNECT</button>
+        </div>
+        <div style="margin-top:24px;font-size:0.7rem;color:rgba(255,255,255,0.25);text-align:center;">
+            Point your phone at the screen and tilt to aim
+        </div>
+    </div>
+
+    <!-- Screen 2: Setup / Gyro Sync -->
+    <div class="screen" id="setup-screen">
+        <div class="status-pill connected" id="status-pill-setup">
+            <span class="dot"></span>
+            <span>CONNECTING<span class="loading-dots"></span></span>
+        </div>
+        <div class="glass-card" style="text-align:center;">
+            <div style="margin-bottom:16px;"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="rgba(0,255,136,0.6)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h20"/><path d="M12 4v16"/><path d="M8 8a5.3 5.3 0 0 0 0 8"/><path d="M16 8a5.3 5.3 0 0 1 0 8"/><path d="M5 5a10.5 10.5 0 0 0 0 14"/><path d="M19 5a10.5 10.5 0 0 1 0 14"/></svg></div>
+            <div style="font-size:0.85rem;font-weight:600;margin-bottom:8px;">SYNC GYROSCOPE</div>
+            <div style="font-size:0.7rem;color:rgba(255,255,255,0.4);margin-bottom:24px;">
+                Hold your phone upright and tap below to calibrate
+            </div>
+            <button class="btn-primary" id="activate-btn" onclick="window.controller.syncGyro()">ACTIVATE GUN</button>
+        </div>
+    </div>
+
+    <!-- Screen 3: Game Controls -->
+    <div class="screen" id="game-screen">
+        <div class="controls-top">
+            <div class="status-pill connected" id="status-pill-game">
+                <span class="dot"></span>
+                <span>LIVE</span>
+            </div>
+            <button class="btn-outline" onclick="window.controller.calibrate()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:3px;"><circle cx="12" cy="12" r="8"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg> RECENTER</button>
+            <div class="gyro-radar" id="gyro-radar">
+                <div class="crosshair-h"></div>
+                <div class="crosshair-v"></div>
+                <div class="dot" id="gyro-dot"></div>
+            </div>
+        </div>
+
+        <div class="stats-bar" id="stats-bar">
+            <div class="stat-item">
+                <div class="stat-value" id="stat-score">0</div>
+                <div class="stat-label">SCORE</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value" id="stat-wave">--</div>
+                <div class="stat-label" id="stat-wave-label">WAVE</div>
+            </div>
+            <div class="ammo-bar" id="ammo-bar">
+                <div class="ammo-shell loaded"></div>
+                <div class="ammo-shell loaded"></div>
+                <div class="ammo-shell loaded"></div>
+            </div>
+            <div class="stat-item">
+                <div class="combo-display" id="combo-display">x1</div>
+                <div class="stat-label">COMBO</div>
+            </div>
+        </div>
+
+        <button class="fire-btn" id="fire-btn">FIRE</button>
+    </div>
+
+    <!-- Mode Select Overlay -->
+    <div class="ctrl-overlay" id="mode-select-overlay">
+        <div class="ctrl-overlay-title">SELECT MODE</div>
+        <div class="glass-card" style="gap:12px;display:flex;flex-direction:column;">
+            <button class="btn-mode" onclick="window.controller.selectMode('CLASSIC')">
+                <span class="btn-mode-name">CLASSIC HUNT</span>
+                <span class="btn-mode-desc">10 rounds - 5 ducks each - Hit 60% to advance</span>
+            </button>
+            <button class="btn-mode" onclick="window.controller.selectMode('TIME')">
+                <span class="btn-mode-name">TIME ATTACK</span>
+                <span class="btn-mode-desc">60 seconds - Unlimited ducks - Max score wins</span>
+            </button>
+            <button class="btn-mode" onclick="window.controller.selectMode('SURVIVAL')">
+                <span class="btn-mode-name">SURVIVAL</span>
+                <span class="btn-mode-desc">Unlimited rounds - 3 misses and you are out</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Round Clear Toast -->
+    <div class="ctrl-toast" id="round-clear-toast">
+        <div class="ctrl-toast-title" id="toast-title">WAVE CLEAR</div>
+        <div class="ctrl-toast-sub" id="toast-sub"></div>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div class="ctrl-overlay" id="game-over-overlay">
+        <div class="ctrl-overlay-title go-title">GAME OVER</div>
+        <div class="go-rank-letter" id="go-rank-letter">D</div>
+        <div class="go-rank-label" id="go-rank-label">ROOKIE</div>
+        <div class="go-score" id="go-score">0</div>
+        <div class="go-message" id="go-message"></div>
+        <div class="initials-section" id="mobile-initials" style="display:none;">
+            <div style="font-size:0.7rem;color:rgba(255,255,255,0.5);margin-bottom:8px;letter-spacing:1px;">ENTER INITIALS</div>
+            <div class="initials-display" id="mobile-initials-display">A__</div>
+            <div class="initials-buttons">
+                <button class="btn-initial" onclick="window.controller.initialPrev()">PREV</button>
+                <button class="btn-initial" onclick="window.controller.initialNext()">NEXT</button>
+                <button class="btn-initial btn-initial-ok" onclick="window.controller.initialConfirm()">OK</button>
+            </div>
+        </div>
+        <button class="btn-primary" style="max-width:260px;margin-top:20px;" onclick="window.controller.playAgain()">PLAY AGAIN</button>
+    </div>
+
+    <script type="module" src="/src/controller.js"></script>
+</body>
+</html>

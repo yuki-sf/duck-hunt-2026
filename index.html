@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Duck Hunt 2026 — Retro Arcade</title>
+    <meta name="description" content="Classic Duck Hunt with wireless gyro controller">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <script>
+        if (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)) {
+            window.location.href = 'controller.html';
+        }
+    </script>
+    <style>
+        *, *::before, *::after {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #050505;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            font-family: 'Press Start 2P', monospace;
+            color: #e0e0e0;
+        }
+
+        .scanlines {
+            position: fixed;
+            inset: 0;
+            z-index: 100;
+            pointer-events: none;
+            background: repeating-linear-gradient(
+                0deg,
+                rgba(0, 0, 0, 0.15) 0px,
+                rgba(0, 0, 0, 0.15) 1px,
+                transparent 1px,
+                transparent 3px
+            );
+        }
+
+        canvas {
+            border: 3px solid #333;
+            border-radius: 8px;
+            box-shadow:
+                0 0 40px rgba(100, 176, 255, 0.3),
+                0 0 80px rgba(100, 176, 255, 0.1),
+                inset 0 0 20px rgba(0, 0, 0, 0.3);
+            display: block;
+        }
+
+        #ui-layer {
+            position: absolute;
+            width: 800px;
+            height: 600px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(5, 5, 15, 0.92);
+            z-index: 10;
+            border-radius: 8px;
+            padding: 30px;
+            box-sizing: border-box;
+        }
+
+        #ui-layer.hidden {
+            display: none;
+        }
+
+        h1 {
+            color: #ff9233;
+            font-size: 2rem;
+            font-family: 'Press Start 2P', monospace;
+            text-shadow:
+                3px 3px #bf5b00,
+                0 0 20px rgba(255, 146, 51, 0.5);
+            margin-bottom: 5px;
+        }
+
+        .subtitle {
+            color: #a8dadc;
+            font-size: 0.6rem;
+            letter-spacing: 2px;
+            margin-bottom: 30px;
+            font-family: 'Press Start 2P', monospace;
+        }
+
+        .room-code {
+            font-size: 2rem;
+            color: #00ff41;
+            letter-spacing: 8px;
+            text-shadow: 0 0 10px #00ff41;
+            margin: 15px 0;
+            font-family: 'Press Start 2P', monospace;
+        }
+
+        .menu-box {
+            background: rgba(29, 53, 87, 0.6);
+            border: 2px solid rgba(255, 255, 255, 0.15);
+            padding: 25px 35px;
+            border-radius: 12px;
+            text-align: center;
+            backdrop-filter: blur(5px);
+        }
+
+        .mode-btn {
+            background: linear-gradient(180deg, #e63946, #c62828);
+            color: white;
+            border: none;
+            padding: 10px 24px;
+            font-size: 0.65rem;
+            font-family: 'Press Start 2P', monospace;
+            margin: 8px;
+            border-radius: 6px;
+            cursor: pointer;
+            box-shadow: 0 4px #981c26;
+            transition: all 0.2s;
+        }
+
+        .mode-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px #981c26;
+        }
+
+        .mode-btn:active {
+            transform: translateY(2px);
+            box-shadow: 0 2px #981c26;
+        }
+
+        .mode-btn .mode-desc {
+            display: block;
+            font-size: 0.45rem;
+            margin-top: 6px;
+            opacity: 0.7;
+            font-family: sans-serif;
+        }
+
+        .pulse {
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+
+        .status-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-right: 8px;
+            vertical-align: middle;
+        }
+
+        .status-dot.waiting {
+            background: #ff9233;
+            animation: pulse 1s infinite;
+        }
+
+        .status-dot.connected {
+            background: #00ff41;
+        }
+
+        #step-modes, #step-gameover {
+            display: none;
+        }
+
+        #leaderboard-table {
+            color: #a8dadc;
+        }
+
+        #leaderboard-table td {
+            padding: 3px 10px;
+        }
+
+        #leaderboard-table tr:first-child td {
+            color: #FFD700;
+        }
+
+        #leaderboard-table tr:nth-child(2) td {
+            color: #C0C0C0;
+        }
+
+        #leaderboard-table tr:nth-child(3) td {
+            color: #CD7F32;
+        }
+    </style>
+</head>
+<body>
+    <div class="scanlines"></div>
+    <div id="ui-layer">
+        <!-- Step 1: Waiting for controller -->
+        <div id="step-waiting">
+            <h1>DUCK HUNT</h1>
+            <div class="subtitle">WIRELESS GYRO ARCADE • 2026</div>
+            <div class="menu-box">
+                <div style="font-size:0.55rem;color:#a8dadc;margin-bottom:10px;">ENTER THIS CODE ON YOUR PHONE</div>
+                <div class="room-code" id="room-display">----</div>
+                <div style="font-size:0.5rem;color:#667;"><span class="status-dot waiting"></span>Waiting for controller...</div>
+            </div>
+        </div>
+
+        <!-- Step 2: Mode Selection -->
+        <div id="step-modes">
+            <h1>DUCK HUNT</h1>
+            <div class="subtitle" style="color:#00ff41;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#00ff41" stroke-width="2" style="vertical-align:middle;margin-right:4px;"><circle cx="12" cy="12" r="8"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg> CONTROLLER SYNCED</div>
+            <div class="menu-box">
+                <div style="font-size:0.6rem;margin-bottom:15px;color:#a8dadc;">SELECT HUNT MODE</div>
+                <button class="mode-btn" onclick="window.gameInstance.startGame('CLASSIC')">
+                    CLASSIC HUNT
+                    <span class="mode-desc">10 rounds • 5 ducks each • Hit 60% to advance</span>
+                </button>
+                <button class="mode-btn" onclick="window.gameInstance.startGame('TIME')">
+                    TIME ATTACK
+                    <span class="mode-desc">60 seconds • Unlimited ducks • Max score wins</span>
+                </button>
+                <button class="mode-btn" onclick="window.gameInstance.startGame('SURVIVAL')">
+                    SURVIVAL
+                    <span class="mode-desc">Unlimited rounds • 3 misses and you're out</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Step 3: Game Over -->
+        <div id="step-gameover">
+            <div id="gameover-content">
+                <h1 id="gameover-title">GAME OVER</h1>
+                <div class="subtitle" id="gameover-subtitle"></div>
+                <div class="menu-box">
+                    <div id="rank-display" style="font-size:4rem;margin:10px 0;font-family:'Press Start 2P',monospace;"></div>
+                    <div id="final-score" style="font-size:0.7rem;color:#FFD700;margin:10px 0;"></div>
+                    <div id="leaderboard-section">
+                        <div style="font-size:0.55rem;margin:15px 0 8px;color:#a8dadc;">HIGH SCORES</div>
+                        <table id="leaderboard-table" style="margin:0 auto;font-size:0.45rem;border-collapse:collapse;"></table>
+                    </div>
+                    <div id="initial-entry" style="margin-top:15px;display:none;">
+                        <div style="font-size:0.5rem;margin-bottom:8px;color:#a8dadc;">ENTER YOUR INITIALS</div>
+                        <div id="initials-display" style="font-size:1.5rem;color:#00ff41;letter-spacing:5px;margin:8px 0;">A__</div>
+                        <button class="mode-btn" onclick="window.gameInstance.prevChar()">&#9664;</button>
+                        <button class="mode-btn" onclick="window.gameInstance.nextChar()">&#9654;</button>
+                        <button class="mode-btn" onclick="window.gameInstance.confirmChar()">OK</button>
+                    </div>
+                    <button class="mode-btn" style="margin-top:20px;" onclick="window.gameInstance.backToMenu()">PLAY AGAIN</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <canvas id="gameCanvas" width="800" height="600"></canvas>
+    <script type="module" src="/src/main.js"></script>
+</body>
+</html>
