@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "concurrently \"vite --host\" \"node server.js\"",
     "build": "vite build",
-    "start": "node server.js",
+    "start": "NODE_ENV=production node server.js",
     "server": "node server.js"
   },
   "devDependencies": {
@@ -16,5 +16,8 @@
   },
   "dependencies": {
     "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
   }
 }

@@ -1,21 +1,112 @@
 import { createServer } from 'http';
 import { WebSocketServer } from 'ws';
 import { networkInterfaces } from 'os';
+import { readFile, stat } from 'fs/promises';
+import { join, extname } from 'path';
+import { fileURLToPath } from 'url';
+import { dirname } from 'path';
 
-const PORT = process.env.WS_PORT || 8081;
-const VITE_PORT = 5173;
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+// Render sets PORT; locally we default to 8081
+const PORT = process.env.PORT || 8081;
+const IS_PRODUCTION = process.env.NODE_ENV === 'production' || process.env.RENDER;
 const HEARTBEAT_INTERVAL = 30000;
+const DIST_DIR = join(__dirname, 'dist');
 
-// Room management: roomCode → Set<WebSocket>
+// MIME types for static file serving
+const MIME_TYPES = {
+  '.html':  'text/html; charset=utf-8',
+  '.js':    'application/javascript; charset=utf-8',
+  '.css':   'text/css; charset=utf-8',
+  '.json':  'application/json; charset=utf-8',
+  '.png':   'image/png',
+  '.jpg':   'image/jpeg',
+  '.jpeg':  'image/jpeg',
+  '.gif':   'image/gif',
+  '.svg':   'image/svg+xml',
+  '.ico':   'image/x-icon',
+  '.woff':  'font/woff',
+  '.woff2': 'font/woff2',
+  '.mp3':   'audio/mpeg',
+  '.wav':   'audio/wav',
+  '.ogg':   'audio/ogg',
+  '.webp':  'image/webp',
+};
+
+// Room management: roomCode -> Set<WebSocket>
 const rooms = new Map();
 
-// Create HTTP server
-const httpServer = createServer((req, res) => {
-  res.writeHead(200, { 'Content-Type': 'text/plain' });
-  res.end('Duck Hunt WebSocket Relay Server');
+// ─── Static File Server ──────────────────────────────────────────────────────
+async function serveStatic(req, res) {
+  // Map URL to file path
+  let urlPath = req.url.split('?')[0]; // strip query string
+  if (urlPath === '/') urlPath = '/index.html';
+
+  const filePath = join(DIST_DIR, urlPath);
+
+  // Security: prevent directory traversal
+  if (!filePath.startsWith(DIST_DIR)) {
+    res.writeHead(403);
+    res.end('Forbidden');
+    return;
+  }
+
+  try {
+    const fileStat = await stat(filePath);
+    if (!fileStat.isFile()) throw new Error('Not a file');
+
+    const data = await readFile(filePath);
+    const ext = extname(filePath).toLowerCase();
+    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+
+    // Cache static assets aggressively (they have hashed filenames from Vite)
+    const cacheControl = ext === '.html'
+      ? 'no-cache'
+      : 'public, max-age=31536000, immutable';
+
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'Cache-Control': cacheControl,
+    });
+    res.end(data);
+  } catch {
+    // If file not found, serve index.html for SPA-like routing
+    // But first check if it's a known page like controller.html
+    try {
+      // Try controller.html for /controller path
+      if (urlPath === '/controller' || urlPath === '/controller/') {
+        const data = await readFile(join(DIST_DIR, 'controller.html'));
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+        res.end(data);
+        return;
+      }
+
+      // Fallback to index.html
+      const data = await readFile(join(DIST_DIR, 'index.html'));
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+      res.end(data);
+    } catch {
+      res.writeHead(404);
+      res.end('Not Found');
+    }
+  }
+}
+
+// ─── HTTP Server ─────────────────────────────────────────────────────────────
+const httpServer = createServer(async (req, res) => {
+  if (IS_PRODUCTION) {
+    // In production, serve static files from dist/
+    await serveStatic(req, res);
+  } else {
+    // In dev, Vite handles static files; this server is just for WS relay
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
+    res.end('Duck Hunt WebSocket Relay Server');
+  }
 });
 
-// Attach WebSocket server
+// ─── WebSocket Server ────────────────────────────────────────────────────────
 const wss = new WebSocketServer({ server: httpServer });
 
 wss.on('connection', (ws, req) => {
@@ -110,7 +201,7 @@ wss.on('close', () => {
   clearInterval(heartbeat);
 });
 
-// Detect LAN IPv4 addresses
+// ─── Detect LAN IPv4 addresses ──────────────────────────────────────────────
 function getLanAddresses() {
   const interfaces = networkInterfaces();
   const addresses = [];
@@ -126,30 +217,36 @@ function getLanAddresses() {
   return addresses;
 }
 
-// Start server
+// ─── Start Server ────────────────────────────────────────────────────────────
 httpServer.listen(PORT, '0.0.0.0', () => {
   console.log('');
   console.log('Duck Hunt WebSocket Relay Server');
-  console.log('───────────────────────────────────');
+  console.log('-----------------------------------');
   console.log(`  Port: ${PORT}`);
+  console.log(`  Mode: ${IS_PRODUCTION ? 'PRODUCTION (serving dist/)' : 'DEVELOPMENT (WS relay only)'}`);
   console.log('');
 
-  const lanAddresses = getLanAddresses();
-
-  if (lanAddresses.length > 0) {
-    console.log('  Local URLs:');
-    console.log(`  → Game:       http://localhost:${VITE_PORT}`);
-    console.log(`  → WebSocket:  ws://localhost:${PORT}`);
-    console.log('');
-    console.log('  LAN URLs (use these on your mobile):');
-    for (const addr of lanAddresses) {
-      console.log(`  → Game:       http://${addr}:${VITE_PORT}`);
-      console.log(`  → WebSocket:  ws://${addr}:${PORT}`);
-    }
+  if (IS_PRODUCTION) {
+    console.log(`  App URL:  https://your-render-app.onrender.com`);
+    console.log(`  WS URL:   wss://your-render-app.onrender.com/room/:code`);
   } else {
-    console.log('  → Game:       http://localhost:${VITE_PORT}');
-    console.log(`  → WebSocket:  ws://localhost:${PORT}`);
-    console.log('  ⚠ No LAN interfaces detected');
+    const lanAddresses = getLanAddresses();
+    const VITE_PORT = 5173;
+
+    if (lanAddresses.length > 0) {
+      console.log('  Local URLs:');
+      console.log(`  -> Game:       http://localhost:${VITE_PORT}`);
+      console.log(`  -> WebSocket:  ws://localhost:${PORT}`);
+      console.log('');
+      console.log('  LAN URLs (use these on your mobile):');
+      for (const addr of lanAddresses) {
+        console.log(`  -> Game:       http://${addr}:${VITE_PORT}`);
+        console.log(`  -> WebSocket:  ws://${addr}:${PORT}`);
+      }
+    } else {
+      console.log(`  -> Game:       http://localhost:${VITE_PORT}`);
+      console.log(`  -> WebSocket:  ws://localhost:${PORT}`);
+    }
   }
 
   console.log('');
